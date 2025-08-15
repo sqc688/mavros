@@ -28,6 +28,9 @@
 #include <mavros_msgs/VehicleInfoGet.h>
 #include <mavros_msgs/MessageInterval.h>
 #include <mavros_msgs/SysStatus.h>
+// sqc 2025.8.12
+#include <mavlink/v1.0/common/mavlink.h>
+#include <mavros_msgs/DevHeartbeat.h>
 
 
 #ifdef HAVE_SENSOR_MSGS_BATTERYSTATE_MSG
@@ -566,6 +569,9 @@ public:
 		vehicle_info_get_srv = nh.advertiseService("vehicle_info_get", &SystemStatusPlugin::vehicle_info_get_cb, this);
 		message_interval_srv = nh.advertiseService("set_message_interval", &SystemStatusPlugin::set_message_interval_cb, this);
 
+		// sqc 2025.8.12 发布者初始化
+		dev_heartbeat_pub = nh.advertise<mavros_msgs::DevHeartbeat>("dev_heartbeat", 10);
+
 		// init state topic
 		publish_disconnection();
 		enable_connection_cb();
@@ -582,6 +588,8 @@ public:
 			make_handler(&SystemStatusPlugin::handle_extended_sys_state),
 			make_handler(&SystemStatusPlugin::handle_battery_status),
 			make_handler(&SystemStatusPlugin::handle_estimator_status),
+			//sqc 2025.8/12 添加新的消息处理器
+			make_handler(&SystemStatusPlugin::handle_dev_heartbeat),
 		};
 	}
 
@@ -609,6 +617,9 @@ private:
 	ros::ServiceServer vehicle_info_get_srv;
 	ros::ServiceServer message_interval_srv;
 
+	// sqc 2025.8.12
+	ros::Publisher dev_heartbeat_pub;  // 新增：DEV_HEARTBEAT发布者
+
 	MAV_TYPE conn_heartbeat_mav_type;
 	static constexpr int RETRIES_COUNT = 6;
 	int version_retries;
@@ -617,6 +628,24 @@ private:
 
 	using M_VehicleInfo = std::unordered_map<uint16_t, mavros_msgs::VehicleInfo>;
 	M_VehicleInfo vehicles;
+
+	// sqc 2025.8.12
+	void handle_dev_heartbeat(const mavlink::mavlink_message_t *msg, mavlink::common::msg::DEV_HEARTBEAT &dev_hb)
+	{
+    // 创建ROS消息（需要先定义对应的消息类型，见步骤3）
+    mavros_msgs::DevHeartbeat dev_hb_msg;
+    dev_hb_msg.header.stamp = ros::Time::now();
+    dev_hb_msg.type = dev_hb.type;                  // 设备类型
+    dev_hb_msg.system_status = dev_hb.system_status;  // 设备状态
+    dev_hb_msg.count = dev_hb.count;                // 计数器
+
+    // 发布消息到ROS话题
+    dev_heartbeat_pub.publish(dev_hb_msg);
+
+    // 可选：打印调试信息
+    ROS_DEBUG_NAMED("sys", "Received DEV_HEARTBEAT: type=%d, status=%d, count=%d",
+        dev_hb.type, dev_hb.system_status, dev_hb.count);
+	}
 
 	/* -*- mid-level helpers -*- */
 
